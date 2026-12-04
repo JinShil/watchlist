@@ -1,6 +1,7 @@
 import { marketDay, utcStart } from "./dates.js";
 import { isFresh, measure, periods, refreshHistory } from "./market.js";
-import { readHistory, readList, saveHistory, setMembership, tickerPrefix } from "./storage.js";
+import { getFile } from "./storage.js";
+import { Workspace, withLock } from "./workspace.js";
 import { normalizeSymbol } from "./yahoo.js";
 
 const tableBody = document.querySelector("#rows");
@@ -20,7 +21,8 @@ const columns = [
   { key: "yield", label: "Dividend yield (TTM)", title: "Trailing 12 months of cash dividends divided by the latest close" }
 ];
 let active = 0;
-let listInMemory = false;
+const workspace = new Workspace();
+let displayedKey;
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -35,37 +37,21 @@ function storageWarning(message) {
   notice.hidden = false;
 }
 
-function currentList() {
-  if (listInMemory) return [...rows.keys()];
-  try { return readList(); }
-  catch {
-    listInMemory = true;
-    storageWarning("The saved ticker list couldn’t be read. You can still use this watchlist.");
-    return [...rows.keys()];
-  }
-}
-
 function showNotice(message) {
   formNotice.textContent = message;
   formNotice.hidden = !message;
 }
 
-function withLock(name, action) {
-  return navigator.locks ? navigator.locks.request(name, action) : action();
-}
-
-function changeList(symbol, add) {
-  const list = currentList();
-  if (add && list.includes(symbol)) {
+async function changeList(symbol, add) {
+  const file = workspace.file;
+  if (!file) return;
+  if (add && rows.has(symbol)) {
     showNotice(`${symbol} is already on your watchlist.`);
     return;
   }
-  try { setMembership(symbol, add); }
-  catch {
-    listInMemory = true;
-    storageWarning("Browser storage is unavailable. Changes will last for this visit.");
-  }
-  applyList(add ? [...list, symbol] : list.filter(item => item !== symbol));
+  try { await workspace.edit(file.key, symbol, add); }
+  catch { storageWarning("The ticker change couldn’t be saved on this device. Please retry."); return; }
+  if (workspace.file?.key !== file.key) return;
   showNotice("");
   if (add) input.value = "";
   input.focus();
@@ -117,7 +103,7 @@ function makeRow(symbol) {
   ticker.append(element("span", "symbol", symbol), company, status);
   const cells = {};
   for (const col of columns.slice(1)) cells[col.key] = tr.insertCell();
-  const row = { symbol, tr, company, status, message, retry, cells, phase: "reading", history: null,
+  const row = { symbol, key: displayedKey, tr, company, status, message, retry, cells, phase: "idle", history: null,
     error: "", retryAt: 0, rateLimitUntil: 0, values: {} };
   retry.addEventListener("click", () => { if (Date.now() >= row.rateLimitUntil) enqueue(row); });
   return row;
@@ -140,7 +126,8 @@ function updateRow(row, now) {
   row.company.textContent = row.company.title = history?.meta.name || "";
   const pending = row.phase !== "idle";
   row.message.textContent = row.error ? (history?.prices.length ? "Showing saved data. " : "") + row.error :
-    pending ? (history ? "Updating…" : "Loading…") : !history?.prices.length ? "Awaiting a completed close." : "";
+    pending ? (history ? "Updating…" : "Loading…") : !history?.prices.length ?
+      (navigator.onLine ? "Awaiting a completed close." : "Waiting for a connection.") : "";
   row.status.hidden = !row.message.textContent;
   row.status.classList.toggle("row-error", Boolean(row.error));
   row.retry.hidden = !row.error || pending;
@@ -192,46 +179,41 @@ function render() {
   document.querySelector("#ticker-count").textContent = `${rows.size} ticker${rows.size === 1 ? "" : "s"}`;
 }
 
-async function getSaved(symbol) {
-  try { return await readHistory(symbol); }
-  catch {
-    storageWarning("Price history storage is unavailable. Prices can still load for this visit.");
-    return null;
+function displayFile() {
+  const file = workspace.file;
+  document.querySelector("#performance").hidden = !file;
+  document.querySelector("#add-form").hidden = !file;
+  if (file?.key !== displayedKey) {
+    for (const row of rows.values()) row.tr.remove();
+    rows.clear();
+    displayedKey = file?.key;
+    showNotice("");
   }
-}
-
-async function restore(row) {
-  row.history = await getSaved(row.symbol);
-  if (rows.get(row.symbol) !== row) return;
-  row.phase = "idle";
-  if (!isFresh(row.history, Date.now())) enqueue(row);
-  else render();
-}
-
-function applyList(symbols) {
+  const entries = new Map((file?.document.tickers ?? []).filter(item => item.present).map(item => [item.symbol, item]));
   for (const [symbol, row] of rows) {
-    if (!symbols.includes(symbol)) { row.tr.remove(); rows.delete(symbol); }
+    if (!entries.has(symbol)) { row.tr.remove(); rows.delete(symbol); }
   }
-  for (const symbol of symbols) {
-    if (rows.has(symbol)) continue;
-    const row = makeRow(symbol);
-    rows.set(symbol, row);
-    restore(row);
+  for (const [symbol, item] of entries) {
+    let row = rows.get(symbol);
+    if (!row) { row = makeRow(symbol); rows.set(symbol, row); }
+    row.history = item.history;
+    if (isFresh(row.history, Date.now())) { row.error = ""; row.retryAt = 0; }
   }
   render();
+  checkDue();
 }
 
 async function update(row) {
   try {
-    await withLock(`jinshil.watchlist.history.${row.symbol}`, async () => {
+    await withLock(`jinshil.watchlist.history.${row.key}.${row.symbol}`, async () => {
       if (rows.get(row.symbol) !== row) return;
-      const stored = await getSaved(row.symbol);
-      if (stored && (!row.history || stored.checkedAt >= row.history.checkedAt)) row.history = stored;
+      const file = await getFile(row.key);
+      const entry = file.document.tickers.find(item => item.symbol === row.symbol);
+      if (!entry?.present || rows.get(row.symbol) !== row) return;
+      row.history = entry.history;
       const updated = await refreshHistory(row.symbol, row.history);
       if (updated !== row.history) {
-        row.history = updated;
-        try { row.history = await saveHistory(updated); }
-        catch { storageWarning("Price history couldn’t be saved. These prices are available for this visit."); }
+        await workspace.savePrice(row.key, updated);
       }
     });
     row.retryAt = row.rateLimitUntil = 0;
@@ -244,6 +226,7 @@ async function update(row) {
     active--;
     pump();
     render();
+    if (!active && workspace.file?.dirty) workspace.schedule(750);
   }
 }
 
@@ -267,7 +250,7 @@ function enqueue(row) {
 }
 
 function checkDue() {
-  if (document.hidden) return;
+  if (document.hidden || !navigator.onLine) return;
   const now = Date.now();
   for (const row of rows.values()) {
     if (row.phase === "idle" && now >= row.retryAt && !isFresh(row.history, now)) enqueue(row);
@@ -281,11 +264,13 @@ document.querySelector("#add-form").addEventListener("submit", event => {
   if (symbol) changeList(symbol, true);
   else { showNotice("Enter a Yahoo ticker symbol, such as AAPL or BRK-B."); input.focus(); }
 });
-window.addEventListener("storage", event => {
-  if (event.key === null || event.key.startsWith(tickerPrefix)) applyList(currentList());
-});
+workspace.addEventListener("change", displayFile);
 document.addEventListener("visibilitychange", checkDue);
 window.addEventListener("online", checkDue);
 makeHeaders();
-applyList(currentList());
+workspace.start().catch(() => storageWarning("Browser storage couldn’t open. Allow this site to use IndexedDB, then reload."));
 setInterval(checkDue, 60_000);
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register(new URL("../sw.js", import.meta.url), { updateViaCache: "none" })
+    .catch(() => storageWarning("Offline reopening is unavailable in this browser."));
+}

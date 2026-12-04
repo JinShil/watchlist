@@ -41,7 +41,8 @@ export function parseChart(result, from, to) {
     },
     prices,
     dividends: events("dividends").map(e => ({
-      day: e.day, id: String(e.date), amount: e.amount, currency: e.currency || source.currency || ""
+      day: e.day, id: String(e.date), amount: Number.isFinite(e.amount) ? e.amount : null,
+      currency: e.currency || source.currency || ""
     })),
     splits: events("splits").map(e => ({ day: e.day, ratio: e.splitRatio || `${e.numerator}:${e.denominator}` }))
   };

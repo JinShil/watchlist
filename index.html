@@ -17,16 +17,53 @@
         <h1>Watchlist</h1>
         <p class="subtitle">Compare price changes and dividend yields using the latest market close.</p>
       </div>
-      <form id="add-form">
+      <form id="add-form" hidden>
         <label for="ticker-input" class="visually-hidden">Ticker symbol</label>
         <input id="ticker-input" name="ticker" placeholder="Add ticker" type="text" maxlength="64"
                autocomplete="off" autocapitalize="characters" spellcheck="false" required>
         <button class="primary" type="submit">Add</button>
       </form>
     </header>
+    <section id="file-chooser" class="panel file-chooser" aria-labelledby="choose-heading" hidden>
+      <h2 id="choose-heading">Choose your watchlist file</h2>
+      <p>Open a watchlist from Google Drive or choose where to create one.</p>
+      <p id="chooser-offline" hidden>Connect to the internet to select a Google Drive file.</p>
+      <div class="controls">
+        <button type="button" class="primary" id="open-drive">Open from Google Drive</button>
+        <button type="button" class="secondary" id="new-drive">Create watchlist</button>
+        <button type="button" class="secondary" id="cancel-choice" hidden>Cancel</button>
+      </div>
+      <form id="create-options" class="details-form" hidden>
+        <label for="drive-name">Filename</label>
+        <input id="drive-name" value="watchlist.json" maxlength="180" required>
+        <label id="seed-label" hidden><input id="seed-legacy" type="checkbox"> Include this browser’s existing tickers and history</label>
+        <div class="controls"><button class="primary" id="create-folder" type="submit">Choose folder and create</button>
+          <button class="secondary" id="create-root" type="button">Create in My Drive</button></div>
+      </form>
+    </section>
+    <section id="file-bar" class="panel file-bar" aria-label="Watchlist file" hidden>
+      <div><strong id="file-name"></strong> <span id="sync-status" role="status"></span></div>
+      <div class="controls"><button id="sync-file" type="button" class="secondary">Sync now</button>
+        <button id="change-file" type="button" class="secondary">Change file</button></div>
+    </section>
+    <details id="google-setup" class="panel google-setup" hidden>
+      <summary>Google Drive setup</summary>
+      <p>Enter this site’s Google Cloud web client ID and its Google Picker browser key to connect from this browser.
+        <a href="https://github.com/JinShil/watchlist#google-drive-setup" target="_blank" rel="noreferrer">Setup instructions</a></p>
+      <form id="config-form" class="details-form">
+        <label for="client-id">Web OAuth client ID</label><input id="client-id" required autocomplete="off" spellcheck="false">
+        <label for="picker-key">Picker browser API key</label><input type="password" id="picker-key" required autocomplete="off" spellcheck="false">
+        <button type="submit" class="secondary">Save setup on this browser</button>
+      </form>
+    </details>
+    <p id="drive-notice" class="notice" role="status" hidden></p>
+    <button id="retry-google" type="button" class="secondary" hidden>Retry Google connection</button>
+    <div id="legacy-import" class="notice" hidden><span id="legacy-count"></span>
+      <button id="import-legacy" type="button" class="secondary">Import tickers and history</button>
+      <button id="skip-legacy" type="button" class="secondary">Dismiss</button></div>
     <p id="form-notice" class="notice" role="status" hidden></p>
     <p id="storage-notice" class="notice" role="status" hidden></p>
-    <section class="panel" aria-label="Ticker performance">
+    <section id="performance" class="panel" aria-label="Ticker performance" hidden>
       <div class="table-caption">
         <span id="ticker-count" aria-live="polite">0 tickers</span>
         <a href="https://finance.yahoo.com/" rel="noreferrer">Yahoo Finance</a>
@@ -43,7 +80,8 @@
         <p>Add a ticker such as AAPL to see its price history and dividend yield.</p>
       </div>
     </section>
-    <noscript><p>Enable JavaScript to add tickers and load prices.</p></noscript>
+    <noscript><p>Enable JavaScript to open a watchlist.</p></noscript>
+    <footer><a href="./privacy.html">Privacy</a></footer>
   </main>
   <template id="remove-icon">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

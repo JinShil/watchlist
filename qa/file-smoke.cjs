@@ -260,7 +260,7 @@ async function virtualDesktopPicker(p, selector, file) {
   await until(async () => {
     dialog = await xdo("getactivewindow");
     const title = await xdo("getwindowname", dialog);
-    return dialog !== browserWindow && /save|open|this site can see/i.test(title);
+    return dialog !== browserWindow && /save|open|select a file|this site can see/i.test(title);
   }, "native file dialog");
   console.log("Native dialog: " + await xdo("getwindowname", dialog));
   await xdo("key", "--clearmodifiers", "ctrl+l");

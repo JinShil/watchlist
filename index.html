@@ -13,10 +13,7 @@
 <body>
   <main>
     <header class="page-header">
-      <div>
-        <h1>Watchlist</h1>
-        <p class="subtitle">Compare price changes and dividend yields using the latest market close.</p>
-      </div>
+      <h1>Watchlist</h1>
       <form id="add-form" hidden>
         <label for="ticker-input" class="visually-hidden">Ticker symbol</label>
         <input id="ticker-input" name="ticker" placeholder="Add ticker" type="text" maxlength="64"
@@ -50,7 +47,6 @@
     <section id="performance" class="panel" aria-label="Ticker performance" hidden>
       <div class="table-caption">
         <span id="ticker-count" aria-live="polite">0 tickers</span>
-        <a href="https://finance.yahoo.com/" rel="noreferrer">Yahoo Finance</a>
       </div>
       <div class="table-scroll" role="region" aria-label="Scrollable stock watchlist" tabindex="0">
         <table>

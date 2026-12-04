@@ -15,7 +15,7 @@ body { margin: 0; font-size: 1rem; line-height: 1.45; }
 main { padding: var(--spacing); }
 .page-header { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--spacing); margin-bottom: var(--spacing); }
 h1 { margin: 0; font-size: 2rem; line-height: 1.2; letter-spacing: -.035em; }
-.subtitle, .empty-state p { margin: var(--spacing) 0 0; color: var(--muted); font-size: .9375rem; }
+.empty-state p { margin: var(--spacing) 0 0; color: var(--muted); font-size: .9375rem; }
 form { display: flex; gap: var(--spacing); width: min(100%, 19rem); flex-shrink: 0; }
 input, button { font: inherit; }
 input { flex: 1; min-width: 0; padding: var(--spacing); border: 1px solid #b7c4d4; border-radius: .4rem; color: inherit; }
@@ -25,8 +25,7 @@ button { cursor: pointer; }
 :focus-visible { outline: 3px solid #668cea; outline-offset: 2px; }
 .notice { margin: var(--spacing) 0; padding: var(--spacing); border: 1px solid #ccdaf3; border-radius: .4rem; color: #27446e; background: #eef4ff; font-size: .875rem; }
 .panel { overflow: hidden; border: 1px solid var(--border); border-radius: .6rem; background: white; box-shadow: 0 5px 18px #172b4610; }
-.table-caption { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing); padding: var(--spacing); color: var(--muted); font-size: .8125rem; }
-.table-caption a { color: inherit; text-underline-offset: .18em; }
+.table-caption { padding: var(--spacing); color: var(--muted); font-size: .8125rem; }
 .table-scroll { overflow-x: auto; }
 .table-scroll:focus-visible { outline-offset: -3px; }
 table { width: 100%; border-collapse: collapse; white-space: nowrap; font-variant-numeric: tabular-nums; font-size: .875rem; line-height: 1.3; }

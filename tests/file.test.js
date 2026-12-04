@@ -53,6 +53,16 @@ test("legacy import preserves existing entries and the freshest available histor
   assert.deepEqual(doc.tickers[1], first.tickers[0]);
 });
 
+test("adding a listing exchange to an older file preserves its price history in either merge order", () => {
+  const old = history("IBM");
+  const doc = updateHistory(add(emptyWatchlist(), "IBM"), old);
+  const enriched = { ...old, meta: { ...old.meta, exchange: "NYQ" } };
+  const saved = updateHistory(doc, enriched);
+  assert.deepEqual(parseWatchlist(JSON.stringify(saved)).tickers[0].history, enriched);
+  assert.deepEqual(mergeWatchlists(doc, saved), saved);
+  assert.deepEqual(mergeWatchlists(saved, doc), saved);
+});
+
 function disk(doc = emptyWatchlist()) {
   return {
     text: JSON.stringify(doc), writes: 0, closes: 0, aborts: 0, permission: "granted",

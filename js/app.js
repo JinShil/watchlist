@@ -1,8 +1,9 @@
 import { marketDay, utcStart } from "./dates.js";
+import { googleFinanceQuote, googleFinanceSearch } from "./google-finance.js";
 import { isFresh, measure, periods, refreshHistory } from "./market.js";
 import { getFile } from "./storage.js";
 import { Workspace, withLock } from "./workspace.js";
-import { normalizeSymbol } from "./yahoo.js";
+import { fetchExchange, normalizeSymbol } from "./yahoo.js";
 
 const tableBody = document.querySelector("#rows");
 const input = document.querySelector("#ticker-input");
@@ -93,6 +94,9 @@ function makeRow(symbol) {
   remove.addEventListener("click", () => changeList(symbol, false));
   actionCell.append(remove);
   const ticker = tr.insertCell();
+  const link = element("a", "symbol", symbol);
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
   const company = element("span", "company");
   const status = element("div", "row-status");
   const message = element("span");
@@ -100,11 +104,11 @@ function makeRow(symbol) {
   retry.type = "button";
   retry.ariaLabel = `Retry ${symbol}`;
   status.append(message, retry);
-  ticker.append(element("span", "symbol", symbol), company, status);
+  ticker.append(link, company, status);
   const cells = {};
   for (const col of columns.slice(1)) cells[col.key] = tr.insertCell();
-  const row = { symbol, key: displayedKey, tr, company, status, message, retry, cells, phase: "idle", history: null,
-    error: "", retryAt: 0, rateLimitUntil: 0, values: {} };
+  const row = { symbol, key: displayedKey, tr, link, company, status, message, retry, cells, phase: "idle", history: null,
+    triedExchangeLookup: false, error: "", retryAt: 0, rateLimitUntil: 0, values: {} };
   retry.addEventListener("click", () => { if (Date.now() >= row.rateLimitUntil) enqueue(row); });
   return row;
 }
@@ -124,6 +128,10 @@ function updateRow(row, now) {
   const asOf = history && marketDay(isFresh(history, now) ? now : history.checkedAt, history.meta.zone);
   row.values = history ? measure(history, asOf) : {};
   row.company.textContent = row.company.title = history?.meta.name || "";
+  const quote = googleFinanceQuote(row.symbol, history?.meta);
+  row.link.href = quote || googleFinanceSearch(row.symbol, history?.meta.name);
+  row.link.title = quote ? `Open ${row.symbol} on Google Finance in a new tab` :
+    `Search for ${row.symbol}’s Google Finance quote in a new tab`;
   const pending = row.phase !== "idle";
   row.message.textContent = row.error ? (history?.prices.length ? "Showing saved data. " : "") + row.error :
     pending ? (history ? "Updating…" : "Loading…") : !history?.prices.length ?
@@ -203,6 +211,11 @@ function displayFile() {
   checkDue();
 }
 
+function needsExchange(row) {
+  return row.history && !row.history.meta.exchange && !row.triedExchangeLookup &&
+    !googleFinanceQuote(row.symbol, row.history.meta);
+}
+
 async function update(row) {
   try {
     await withLock(`jinshil.watchlist.history.${row.key}.${row.symbol}`, async () => {
@@ -211,8 +224,17 @@ async function update(row) {
       const entry = file.document.tickers.find(item => item.symbol === row.symbol);
       if (!entry?.present || rows.get(row.symbol) !== row) return;
       row.history = entry.history;
-      const updated = await refreshHistory(row.symbol, row.history);
-      if (updated !== row.history) {
+      let updated;
+      if (isFresh(row.history, Date.now()) && needsExchange(row)) {
+        // Older files have prices but no listing exchange. Only look up the symbol.
+        row.triedExchangeLookup = true;
+        const exchange = await fetchExchange(row.symbol);
+        if (!exchange) return;
+        updated = { ...entry.history, meta: { ...entry.history.meta, exchange } };
+      } else {
+        updated = await refreshHistory(row.symbol, row.history);
+      }
+      if (updated !== entry.history) {
         await workspace.savePrice(row.key, updated);
       }
     });
@@ -252,7 +274,7 @@ function checkDue() {
   if (document.hidden || !navigator.onLine) return;
   const now = Date.now();
   for (const row of rows.values()) {
-    if (row.phase === "idle" && now >= row.retryAt && !isFresh(row.history, now)) enqueue(row);
+    if (row.phase === "idle" && now >= row.retryAt && (!isFresh(row.history, now) || needsExchange(row))) enqueue(row);
   }
   render();
 }

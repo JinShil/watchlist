@@ -8,6 +8,8 @@ Track seven intervals of stock price changes and trailing dividend yields. The a
 2. Select **Open watchlist** to use an existing Watchlist JSON file, including one made by the previous Google Drive version. Select **Create watchlist** to start an empty file, with the suggested name `watchlist.json`. The native Save dialog lets you choose the name and location. Confirming a replacement in that dialog replaces the existing file.
 3. Add a Yahoo Finance symbol such as `AAPL`, `BRK-B`, or `005930.KS`. The app saves ticker edits automatically and writes price updates in batches. **Saved to file** confirms the local write.
 
+Select a ticker symbol to open its quote and chart on Google Finance in a new tab. When the app can’t identify the listing, the link searches for matching Google Finance quotes.
+
 To use Google Drive, select a file in a folder synced by **Google Drive for desktop**. The desktop app handles sign-in and cloud sync. Choose that same file once on each computer. For offline access, mirror the file or make it available offline in Drive. [Google Drive for desktop](https://support.google.com/drive/answer/13401938)
 
 ## Returning to your file

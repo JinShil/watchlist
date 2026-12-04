@@ -1,12 +1,26 @@
 import { marketDay, marketInstant, shiftDays, utcStart } from "./dates.js";
 
 const RELAY = "https://proxy.cors.dev/";
-const CHART = "https://query1.finance.yahoo.com/v8/finance/chart/";
+const YAHOO = "https://query1.finance.yahoo.com";
+const CHART = YAHOO + "/v8/finance/chart/";
 
 export function normalizeSymbol(input) {
   if (typeof input !== "string") return "";
   const symbol = input.trim().toUpperCase();
   return /^[A-Z0-9^][A-Z0-9.^=&_+-]{0,63}$/.test(symbol) ? symbol : "";
+}
+
+export async function fetchExchange(symbol) {
+  const query = new URLSearchParams({ q: symbol, quotesCount: "5", newsCount: "0", listsCount: "0" });
+  try {
+    const response = await fetch(RELAY + YAHOO + "/v1/finance/search?" + query, {
+      credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(10_000)
+    });
+    if (!response.ok) return null;
+    const { quotes } = await response.json();
+    const exchange = quotes?.find(quote => quote.symbol === symbol)?.exchange;
+    return typeof exchange === "string" ? exchange : null;
+  } catch { return null; }
 }
 
 export function parseChart(result, from, to) {
@@ -33,6 +47,7 @@ export function parseChart(result, from, to) {
   return {
     meta: {
       name: source.longName || source.shortName || source.symbol,
+      exchange: typeof source.exchangeName === "string" ? source.exchangeName : "",
       currency: source.currency || "", zone, type: source.instrumentType,
       priceHint: source.priceHint ?? 2,
       firstDay: Number.isFinite(source.firstTradeDate) ? dayOf(source.firstTradeDate) : null,

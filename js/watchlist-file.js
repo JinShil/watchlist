@@ -15,6 +15,7 @@ function validHistory(h, symbol) {
   if (!object(h) || h.symbol !== symbol || !object(h.meta) || !day(h.from) || !day(h.through) ||
       !instant(h.checkedAt) || !instant(h.nextCheck) || typeof h.meta.name !== "string" ||
       typeof h.meta.currency !== "string" || typeof h.meta.zone !== "string" ||
+      (h.meta.exchange !== undefined && typeof h.meta.exchange !== "string") ||
       (h.meta.firstDay != null && !day(h.meta.firstDay)) ||
       [h.meta.sessionStart, h.meta.sessionEnd, h.meta.marketTime].some(t => t != null && !instant(t))) return false;
   try { new Intl.DateTimeFormat("en", { timeZone: h.meta.zone }); }
@@ -51,7 +52,8 @@ function preferHistory(a, b) {
   if (!a || !b || a === b) return a || b;
   // Each history is a complete snapshot on one split and currency basis.
   const order = compare(a.through, b.through) || compare(a.checkedAt, b.checkedAt) ||
-    compare(a.prices.length, b.prices.length) || compare(JSON.stringify(a), JSON.stringify(b));
+    compare(a.prices.length, b.prices.length) || compare(Boolean(a.meta.exchange), Boolean(b.meta.exchange)) ||
+    compare(JSON.stringify(a), JSON.stringify(b));
   return order >= 0 ? a : b;
 }
 

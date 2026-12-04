@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { marketDay, marketInstant, shiftMonths } from "../js/dates.js";
+import { googleFinanceQuote, googleFinanceSearch } from "../js/google-finance.js";
 import { isFresh, measure, periods, refreshHistory } from "../js/market.js";
 import { normalizeSymbol, parseChart } from "../js/yahoo.js";
 
@@ -80,13 +81,38 @@ test("Yahoo symbols preserve exchange punctuation and leading zeros", () => {
   assert.equal(normalizeSymbol("AAPL/SPY"), "");
 });
 
+test("Google Finance links preserve the listing, share class and exchange-specific symbol", () => {
+  for (const [symbol, exchange, quote] of [
+    ["AAPL", "NMS", "AAPL:NASDAQ"], ["IBM", "NYQ", "IBM:NYSE"], ["SPY", "PCX", "SPY:NYSEARCA"],
+    ["BRK-B", "NYQ", "BRK.B:NYSE"], ["F-PB", "NYQ", "F-B:NYSE"], ["VFIAX", "NAS", "VFIAX:MUTF"],
+    ["BABA", "NYQ", "BABA:NYSE"], ["9988.HK", undefined, "9988:HKG"], ["0700.HK", undefined, "0700:HKG"],
+    ["005930.KS", "KSC", "005930:KRX"], ["247540.KQ", undefined, "247540:KOSDAQ"],
+    ["RCI-B.TO", "TOR", "RCI.B:TSE"], ["VOLV-B.ST", undefined, "VOLV-B:STO"],
+    ["M&M.NS", undefined, "M%26M:NSE"], ["^GSPC", undefined, ".INX:INDEXSP"],
+    ["EURUSD=X", undefined, "EUR-USD"], ["JPY=X", undefined, "USD-JPY"], ["GC=F", undefined, "GCW00:COMEX"]
+  ]) {
+    assert.equal(googleFinanceQuote(symbol, { exchange }), "https://www.google.com/finance/quote/" + quote, symbol);
+  }
+  assert.equal(googleFinanceQuote("BTC-USD", { type: "CRYPTOCURRENCY" }), "https://www.google.com/finance/quote/BTC-USD");
+});
+
+test("unresolved tickers have a search restricted to Google Finance quote pages", () => {
+  assert.equal(googleFinanceQuote("IBM"), null);
+  assert.equal(googleFinanceQuote("UNKNOWN", { exchange: "unrecognized" }), null);
+  assert.equal(googleFinanceQuote("RELIANCE.BO"), null);
+  const url = new URL(googleFinanceSearch("A&B", "A & B Inc."));
+  assert.equal(url.origin + url.pathname, "https://www.google.com/search");
+  assert.equal(url.searchParams.get("q"), "site:google.com/finance/quote/ A&B A & B Inc.");
+});
+
 test("Yahoo parsing uses exchange dates, the price close field, and skips null quotes", () => {
   const timestamp = ms("2026-12-02T23:30Z") / 1000;
-  const result = { meta: { symbol: "005930.KS", exchangeTimezoneName: "Asia/Seoul", currency: "KRW" },
+  const result = { meta: { symbol: "005930.KS", exchangeName: "KSC", exchangeTimezoneName: "Asia/Seoul", currency: "KRW" },
     timestamp: [timestamp, timestamp + 86400],
     indicators: { quote: [{ close: [52, null] }], adjclose: [{ adjclose: [48, 90] }] },
     events: { dividends: { x: { date: timestamp, amount: 2 } } } };
   const data = parseChart(result, "2026-12-03", "2026-12-04");
+  assert.equal(data.meta.exchange, "KSC");
   assert.deepEqual(data.prices, [price("2026-12-03", 52)]);
   assert.equal(data.dividends[0].currency, "KRW");
 });

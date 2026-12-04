@@ -62,10 +62,18 @@ async function newDevice(browser, fixture = true) {
   const ctx = await browser.newContext();
   if (fixture) await ctx.addInitScript(pickerFixture);
   const quotes = [];
+  const exchangeLookups = [];
   await ctx.route("https://proxy.cors.dev/**", r => {
-    const s = new URL(r.request().url()).pathname.split("/").at(-1);
+    const url = new URL(r.request().url());
+    if (url.pathname.endsWith("/finance/search")) {
+      const symbol = url.searchParams.get("q");
+      exchangeLookups.push(symbol);
+      return r.fulfill({ json: { quotes: [{ symbol: symbol + ".F", exchange: "FRA" }, { symbol, exchange: "PCX" }] } });
+    }
+    const s = url.pathname.split("/").at(-1);
     quotes.push(s);
     return r.fulfill({ json: { chart: { result: [{ meta: { symbol: s, longName: s + " market",
+      exchangeName: s === "SPY" ? "PCX" : "NMS",
       exchangeTimezoneName: "America/New_York", currency: "USD", firstTradeDate: Date.parse("2026-12-02T15:00Z") / 1000,
       currentTradingPeriod: { regular: { start: now / 1000 - 3000, end: now / 1000 + 18000 } } },
       timestamp: [Date.parse("2026-12-03T14:30Z") / 1000], indicators: { quote: [{ close: [120] }] } }] } } });
@@ -74,7 +82,7 @@ async function newDevice(browser, fixture = true) {
     p.setDefaultTimeout(8000);
     p.on("pageerror", e => errors.push(e.message));
   });
-  return { ctx, quotes };
+  return { ctx, quotes, exchangeLookups };
 }
 
 async function visit(ctx, url) {
@@ -140,7 +148,7 @@ async function seedLegacy(p) {
   }, savedHistory);
 }
 async function smoke(browser, url) {
-  const { ctx, quotes } = await newDevice(browser);
+  const { ctx, quotes, exchangeLookups } = await newDevice(browser);
   const p = await visit(ctx, url);
   await p.locator("#file-chooser").waitFor();
   assert.equal(await p.locator("#performance").isVisible(), false);
@@ -162,10 +170,14 @@ async function smoke(browser, url) {
   await p.locator("#legacy-source").selectOption("browser");
   await p.locator("#import-legacy").click();
   await p.getByText("Cached DIA").waitFor();
-  await until(async () => (await diskDoc(p)).tickers.length === 3, "imports on disk");
+  await until(async () => (await diskDoc(p)).tickers.filter(i => i.present && i.history?.meta.exchange === "PCX").length === 2,
+    "listing exchanges saved to the imported file");
   assert.deepEqual(members(await diskDoc(p)), ["DIA", "SPY"]);
   assert.equal(await p.locator("#legacy-import").isVisible(), false);
   assert.deepEqual(quotes, []);
+  assert.deepEqual([...exchangeLookups].sort(), ["DIA", "SPY"]);
+  assert.equal(await p.getByRole("link", { name: "SPY", exact: true }).getAttribute("href"),
+    "https://www.google.com/finance/quote/SPY:NYSEARCA");
   console.log("PASS first-use gate, cancel, validation, create and both one-time migrations");
 
   const second = await newDevice(browser);
@@ -174,6 +186,7 @@ async function smoke(browser, url) {
   await selectFile(other, "copy", "#open-file");
   await other.getByText("Cached SPY").waitFor();
   assert.deepEqual(second.quotes, []);
+  assert.deepEqual(second.exchangeLookups, []);
   await second.ctx.close();
 
   const tab = await visit(ctx, url);
@@ -184,6 +197,18 @@ async function smoke(browser, url) {
     return ["AMD", "QQQ"].every(s => doc.tickers.find(t => t.symbol === s)?.history);
   }, "both tabs’ edits and quotes on disk");
   await tab.close();
+  const amdQuote = "https://www.google.com/finance/quote/AMD:NASDAQ";
+  const amd = p.getByRole("link", { name: "AMD", exact: true });
+  assert.equal(await amd.getAttribute("href"), amdQuote);
+  await ctx.route(amdQuote, r => r.fulfill({ contentType: "text/html", body: "<title>AMD</title>" }));
+  const opened = p.waitForEvent("popup");
+  await amd.focus();
+  await amd.press("Enter");
+  const quoteTab = await opened;
+  await quoteTab.waitForURL(amdQuote);
+  assert.equal(await quoteTab.evaluate(() => window.opener), null);
+  await quoteTab.close();
+  console.log("PASS Google Finance links for imported and newly fetched tickers, including keyboard activation");
   const external = await diskDoc(p);
   const spy = external.tickers.find(t => t.symbol === "SPY");
   spy.revision++; spy.present = false; delete spy.history;
@@ -197,6 +222,7 @@ async function smoke(browser, url) {
   await p.evaluate(() => { sessionStorage.testPermission = "prompt"; });
   await p.reload();
   await p.getByRole("button", { name: "Reconnect to file" }).waitFor();
+  assert.equal(await p.getByRole("link", { name: "AMD", exact: true }).getAttribute("href"), amdQuote);
   await add(p, "OFF");
   assert(!members(await diskDoc(p)).includes("OFF"));
   await p.reload();

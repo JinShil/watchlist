@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f8fb">
+  <meta name="description" content="A personal stock watchlist with historical price changes and trailing dividend yields from Yahoo Finance.">
+  <title>Watchlist</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./js/app.js"></script>
+</head>
+<body>
+  <main>
+    <header class="page-header">
+      <div>
+        <h1>Watchlist</h1>
+        <p class="subtitle">Compare price changes and dividend yields using the latest market close.</p>
+      </div>
+      <form id="add-form">
+        <label for="ticker-input" class="visually-hidden">Ticker symbol</label>
+        <input id="ticker-input" name="ticker" placeholder="Add ticker" type="text" maxlength="64"
+               autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+        <button class="primary" type="submit">Add</button>
+      </form>
+    </header>
+    <p id="form-notice" class="notice" role="status" hidden></p>
+    <p id="storage-notice" class="notice" role="status" hidden></p>
+    <section class="panel" aria-label="Ticker performance">
+      <div class="table-caption">
+        <span id="ticker-count" aria-live="polite">0 tickers</span>
+        <a href="https://finance.yahoo.com/" rel="noreferrer">Yahoo Finance</a>
+      </div>
+      <div class="table-scroll" role="region" aria-label="Scrollable stock watchlist" tabindex="0">
+        <table>
+          <caption class="visually-hidden">Closing prices, price changes by period, and trailing dividend yields</caption>
+          <thead><tr id="columns"></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div id="empty-state" class="empty-state">
+        <h2>Your watchlist is empty</h2>
+        <p>Add a ticker such as AAPL to see its price history and dividend yield.</p>
+      </div>
+    </section>
+    <noscript><p>Enable JavaScript to add tickers and load prices.</p></noscript>
+  </main>
+  <template id="remove-icon">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7m4-7v7"/>
+    </svg>
+  </template>
+</body>
+</html>

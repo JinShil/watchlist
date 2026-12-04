@@ -3,7 +3,7 @@ import { googleFinanceQuote, googleFinanceSearch } from "./google-finance.js";
 import { isFresh, measure, periods, refreshHistory } from "./market.js";
 import { getFile } from "./storage.js";
 import { Workspace, withLock } from "./workspace.js";
-import { fetchExchange, normalizeSymbol } from "./yahoo.js";
+import { fetchExchange, fetchExpenseRatio, normalizeSymbol } from "./yahoo.js";
 
 const tableBody = document.querySelector("#rows");
 const input = document.querySelector("#ticker-input");
@@ -19,7 +19,8 @@ const columns = [
   { key: "date", label: "Latest date" },
   ...periods.map(p => ({ ...p, title: p.key === "1d" ? "Price change between the two latest closes" :
     `Price change from the close on or before ${p.name} ago` })),
-  { key: "yield", label: "Dividend yield (TTM)", title: "Trailing 12 months of cash dividends divided by the latest close" }
+  { key: "yield", label: "Dividend yield (TTM)", title: "Trailing 12 months of cash dividends divided by the latest close" },
+  { key: "expenseRatio", label: "Expense ratio", title: "ETF net expense ratio reported by Yahoo Finance" }
 ];
 let active = 0;
 const workspace = new Workspace();
@@ -127,6 +128,7 @@ function updateRow(row, now) {
   const { history, cells } = row;
   const asOf = history && marketDay(isFresh(history, now) ? now : history.checkedAt, history.meta.zone);
   row.values = history ? measure(history, asOf) : {};
+  if (canHaveExpenseRatio(history)) row.values.expenseRatio = row.expenseRatio;
   row.company.textContent = row.company.title = history?.meta.name || "";
   const quote = googleFinanceQuote(row.symbol, history?.meta);
   row.link.href = quote || googleFinanceSearch(row.symbol, history?.meta.name);
@@ -151,7 +153,7 @@ function updateRow(row, now) {
       if (history.meta.currency) cell.append(element("span", "unit", " " + history.meta.currency));
     } else if (key === "date") {
       cell.textContent = dayFormat.format(utcStart(value));
-    } else if (key === "yield") {
+    } else if (key === "yield" || key === "expenseRatio") {
       cell.textContent = value.toFixed(2) + "%";
     } else {
       const rounded = Number(value.toFixed(2));
@@ -216,7 +218,19 @@ function needsExchange(row) {
     !googleFinanceQuote(row.symbol, row.history.meta);
 }
 
+function canHaveExpenseRatio(history) {
+  // Older files can lack an instrument type. Yahoo's net field identifies ETFs on their quote pages.
+  return history && (!history.meta.type || history.meta.type === "ETF");
+}
+
+function queueExpenseRatio(row) {
+  if (row.expenseRatio !== undefined || !canHaveExpenseRatio(row.history)) return;
+  row.expenseRatio = null;
+  queue.push({ row, request: async () => { row.expenseRatio = await fetchExpenseRatio(row.symbol); } });
+}
+
 async function update(row) {
+  row.phase = "loading";
   try {
     await withLock(`jinshil.watchlist.history.${row.key}.${row.symbol}`, async () => {
       if (rows.get(row.symbol) !== row) return;
@@ -245,19 +259,20 @@ async function update(row) {
     row.retryAt = error.unknownSymbol ? Infinity : Math.max(Date.now() + 5 * 60_000, row.rateLimitUntil);
   } finally {
     row.phase = "idle";
-    active--;
-    pump();
-    render();
+    if (rows.get(row.symbol) === row && navigator.onLine) queueExpenseRatio(row);
   }
 }
 
 function pump() {
   while (active < 4 && queue.length) {
-    const row = queue.shift();
+    const { row, request } = queue.shift();
     if (rows.get(row.symbol) !== row) continue;
     active++;
-    row.phase = "loading";
-    update(row);
+    request(row).finally(() => {
+      active--;
+      pump();
+      render();
+    });
   }
 }
 
@@ -265,7 +280,7 @@ function enqueue(row) {
   if (row.phase !== "idle") return;
   row.phase = "queued";
   row.error = "";
-  queue.push(row);
+  queue.push({ row, request: update });
   pump();
   render();
 }
@@ -275,7 +290,9 @@ function checkDue() {
   const now = Date.now();
   for (const row of rows.values()) {
     if (row.phase === "idle" && now >= row.retryAt && (!isFresh(row.history, now) || needsExchange(row))) enqueue(row);
+    queueExpenseRatio(row);
   }
+  pump();
   render();
 }
 

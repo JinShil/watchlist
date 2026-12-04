@@ -23,6 +23,21 @@ export async function fetchExchange(symbol) {
   } catch { return null; }
 }
 
+export async function fetchExpenseRatio(symbol) {
+  const url = `https://finance.yahoo.com/quote/${encodeURIComponent(symbol)}/`;
+  try {
+    const response = await fetch(RELAY + url, {
+      cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(10_000)
+    });
+    if (!response.ok) return null;
+    // Parse the quote's visible ETF field without loading resources from the page.
+    const page = document.createElement("template");
+    page.innerHTML = await response.text();
+    const value = page.content.querySelector('[title="Expense Ratio (net)"] + .value')?.textContent.trim();
+    return /^\d+(?:\.\d+)?%$/.test(value) ? Number.parseFloat(value) : null;
+  } catch { return null; }
+}
+
 export function parseChart(result, from, to) {
   const source = result.meta;
   if (!source?.symbol || !source.exchangeTimezoneName) {

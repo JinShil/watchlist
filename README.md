@@ -1,6 +1,6 @@
 # Watchlist
 
-Track seven intervals of stock price changes and trailing dividend yields. The app saves your tickers and market history in a JSON file on your computer. [Open Watchlist](https://jinshil.github.io/watchlist/)
+Track seven intervals of stock price changes, trailing dividend yields, and ETF expense ratios. The app saves your tickers and market history in a JSON file on your computer. [Open Watchlist](https://jinshil.github.io/watchlist/)
 
 ## Open or create a watchlist
 
@@ -27,6 +27,8 @@ If this browser has watchlists from an earlier version, select a source under **
 The app calculates price changes using completed, split-adjusted closes. One day compares the two latest closes. Longer intervals use the close on or before the target date in the exchange’s calendar. Yield uses the trailing twelve months of cash dividends through the latest close.
 
 Fresh history from the file is used immediately. When more prices are due, the app requests missing dates from Yahoo Finance through cors.dev. A change to the split or currency basis triggers a history rebuild. The cached application and locally available watchlist can reopen offline.
+
+The app fetches net ETF expense ratios from Yahoo Finance each time the watchlist loads, even when price history is current. Expense ratios are only available during that visit and display as N/A when Yahoo does not report a value.
 
 ## Development
 

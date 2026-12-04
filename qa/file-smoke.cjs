@@ -63,6 +63,8 @@ async function newDevice(browser, fixture = true) {
   if (fixture) await ctx.addInitScript(pickerFixture);
   const quotes = [];
   const exchangeLookups = [];
+  const expenseLookups = [];
+  const expenseRatios = new Map([["SPY", "0.09%"], ["QQQ", "0.18%"]]);
   await ctx.route("https://proxy.cors.dev/**", r => {
     const url = new URL(r.request().url());
     if (url.pathname.endsWith("/finance/search")) {
@@ -70,10 +72,16 @@ async function newDevice(browser, fixture = true) {
       exchangeLookups.push(symbol);
       return r.fulfill({ json: { quotes: [{ symbol: symbol + ".F", exchange: "FRA" }, { symbol, exchange: "PCX" }] } });
     }
+    if (url.pathname.startsWith("/https://finance.yahoo.com/quote/")) {
+      const symbol = url.pathname.split("/").at(-2);
+      expenseLookups.push(symbol);
+      return r.fulfill({ contentType: "text/html", body: `<li><span title="Expense Ratio (net)">
+        <span>Expense Ratio (net)</span></span> <span class="value">${expenseRatios.get(symbol) ?? "--"}</span></li>` });
+    }
     const s = url.pathname.split("/").at(-1);
     quotes.push(s);
     return r.fulfill({ json: { chart: { result: [{ meta: { symbol: s, longName: s + " market",
-      exchangeName: s === "SPY" ? "PCX" : "NMS",
+      exchangeName: s === "SPY" ? "PCX" : "NMS", instrumentType: expenseRatios.has(s) ? "ETF" : "EQUITY",
       exchangeTimezoneName: "America/New_York", currency: "USD", firstTradeDate: Date.parse("2026-12-02T15:00Z") / 1000,
       currentTradingPeriod: { regular: { start: now / 1000 - 3000, end: now / 1000 + 18000 } } },
       timestamp: [Date.parse("2026-12-03T14:30Z") / 1000], indicators: { quote: [{ close: [120] }] } }] } } });
@@ -82,7 +90,7 @@ async function newDevice(browser, fixture = true) {
     p.setDefaultTimeout(8000);
     p.on("pageerror", e => errors.push(e.message));
   });
-  return { ctx, quotes, exchangeLookups };
+  return { ctx, quotes, exchangeLookups, expenseLookups, expenseRatios };
 }
 
 async function visit(ctx, url) {
@@ -148,7 +156,7 @@ async function seedLegacy(p) {
   }, savedHistory);
 }
 async function smoke(browser, url) {
-  const { ctx, quotes, exchangeLookups } = await newDevice(browser);
+  const { ctx, quotes, exchangeLookups, expenseLookups, expenseRatios } = await newDevice(browser);
   const p = await visit(ctx, url);
   await p.locator("#file-chooser").waitFor();
   assert.equal(await p.locator("#performance").isVisible(), false);
@@ -178,6 +186,20 @@ async function smoke(browser, url) {
   assert.deepEqual([...exchangeLookups].sort(), ["DIA", "SPY"]);
   assert.equal(await p.getByRole("link", { name: "SPY", exact: true }).getAttribute("href"),
     "https://www.google.com/finance/quote/SPY:NYSEARCA");
+  const tickerRow = symbol => p.getByRole("row").filter({ has: p.getByRole("link", { name: symbol, exact: true }) });
+  await tickerRow("SPY").getByRole("cell", { name: "0.09%", exact: true }).waitFor();
+  expenseRatios.set("SPY", "0.10%");
+  await p.reload();
+  await tickerRow("SPY").getByRole("cell", { name: "0.10%", exact: true }).waitFor();
+  assert.deepEqual(expenseLookups.filter(s => s === "SPY"), ["SPY", "SPY"]);
+  assert.deepEqual(quotes, []);
+  assert.doesNotMatch(await readDisk(p), /expenseRatio/);
+  const cached = await p.evaluate(async () => {
+    const { getFile, setting } = await import("./js/storage.js");
+    return JSON.stringify(await getFile(await setting("selected")));
+  });
+  assert.doesNotMatch(cached, /expenseRatio/);
+  console.log("PASS ETF expense ratios refetch with fresh prices and stay out of storage");
   console.log("PASS first-use gate, cancel, validation, create and both one-time migrations");
 
   const second = await newDevice(browser);
@@ -196,6 +218,13 @@ async function smoke(browser, url) {
     const doc = await diskDoc(p);
     return ["AMD", "QQQ"].every(s => doc.tickers.find(t => t.symbol === s)?.history);
   }, "both tabs’ edits and quotes on disk");
+  await tickerRow("QQQ").getByRole("cell", { name: "0.18%", exact: true }).waitFor();
+  assert(!expenseLookups.includes("AMD"));
+  for (const symbol of ["AMD", "DIA"]) {
+    assert.equal(await tickerRow(symbol).getByRole("cell").last().textContent(), "N/A");
+  }
+  await p.getByRole("button", { name: "Sort Expense ratio ascending" }).click();
+  assert.deepEqual((await p.locator("#rows .symbol").allTextContents()).slice(0, 2), ["SPY", "QQQ"]);
   await tab.close();
   const amdQuote = "https://www.google.com/finance/quote/AMD:NASDAQ";
   const amd = p.getByRole("link", { name: "AMD", exact: true });
@@ -215,14 +244,16 @@ async function smoke(browser, url) {
   await writeDisk(p, "alpha", JSON.stringify(external));
   await p.locator("#file-action").click();
   await p.getByText("Cached SPY").waitFor({ state: "hidden" });
-  console.log("PASS fresh history without Yahoo requests, remembered handle, two tabs and external edits");
+  console.log("PASS fresh history without Yahoo chart requests, remembered handle, two tabs and external edits");
 
   await p.waitForFunction(() => navigator.serviceWorker.controller);
   await ctx.setOffline(true);
+  await ctx.route("https://proxy.cors.dev/https://finance.yahoo.com/**", r => r.abort("internetdisconnected"));
   await p.evaluate(() => { sessionStorage.testPermission = "prompt"; });
   await p.reload();
   await p.getByRole("button", { name: "Reconnect to file" }).waitFor();
   assert.equal(await p.getByRole("link", { name: "AMD", exact: true }).getAttribute("href"), amdQuote);
+  assert.equal(await tickerRow("QQQ").getByRole("cell").last().textContent(), "N/A");
   await add(p, "OFF");
   assert(!members(await diskDoc(p)).includes("OFF"));
   await p.reload();

@@ -1,5 +1,5 @@
 const prefix = "jinshil.watchlist.shell:" + new URL(self.registration.scope).pathname + ":";
-const cacheName = prefix + "local-files-v2";
+const cacheName = prefix + "local-files-v3";
 const paths = ["./", "./index.html", "./styles.css", "./privacy.html",
   "./js/app.js", "./js/dates.js", "./js/google-finance.js", "./js/market.js", "./js/yahoo.js", "./js/watchlist-file.js",
   "./js/workspace.js", "./js/storage.js", "./js/sync.js", "./js/legacy.js"];

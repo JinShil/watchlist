@@ -3,9 +3,9 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Privacy · Watchlist</title><link rel="stylesheet" href="./styles.css"></head>
 <body><main><h1>Watchlist privacy</h1>
-  <p>Watchlist reads and updates the Google Drive file you select. The file contains your ticker list and market history. Its sharing permissions are controlled in Google Drive.</p>
-  <p>This browser stores a copy of the file, pending edits, its Drive ID, and the connected account identifier and email so you can reconnect. Google access tokens stay in memory. Clearing this site’s browser data removes local copies and any edits still waiting to sync.</p>
-  <p>Market-data requests send the ticker and requested dates to Yahoo Finance through cors.dev. Google credentials and Drive file contents are sent only to Google. GitHub Pages serves the application files.</p>
-  <p>You can manage the file in Drive and revoke the app’s access in your <a href="https://myaccount.google.com/connections">Google Account connections</a>.</p>
+  <p>Watchlist reads and writes the JSON file you select on your device. The file contains your tickers and market history. If you select a file in a synced folder, your desktop sync provider handles its cloud storage and sharing.</p>
+  <p>This browser remembers the file handle, a cached copy of the watchlist, and changes waiting to be written. You can manage file access in the browser’s site settings. Clearing site data removes the browser cache, including pending edits.</p>
+  <p>If you import a previous browser watchlist, its tickers and history are merged into the selected file on your device.</p>
+  <p>GitHub Pages serves the application. Market-data requests send the ticker and requested dates to Yahoo Finance through cors.dev.</p>
   <p><a href="./">Return to watchlist</a></p>
 </main></body></html>

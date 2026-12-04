@@ -26,39 +26,23 @@
     </header>
     <section id="file-chooser" class="panel file-chooser" aria-labelledby="choose-heading" hidden>
       <h2 id="choose-heading">Choose your watchlist file</h2>
-      <p>Open a watchlist from Google Drive or choose where to create one.</p>
-      <p id="chooser-offline" hidden>Connect to the internet to select a Google Drive file.</p>
+      <p>Open an existing watchlist or create a JSON file. To use Google Drive, choose a file in your Drive for desktop folder.</p>
       <div class="controls">
-        <button type="button" class="primary" id="open-drive">Open from Google Drive</button>
-        <button type="button" class="secondary" id="new-drive">Create watchlist</button>
+        <button type="button" class="primary" id="open-file">Open watchlist</button>
+        <button type="button" class="secondary" id="create-file">Create watchlist</button>
         <button type="button" class="secondary" id="cancel-choice" hidden>Cancel</button>
       </div>
-      <form id="create-options" class="details-form" hidden>
-        <label for="drive-name">Filename</label>
-        <input id="drive-name" value="watchlist.json" maxlength="180" required>
-        <label id="seed-label" hidden><input id="seed-legacy" type="checkbox"> Include this browser’s existing tickers and history</label>
-        <div class="controls"><button class="primary" id="create-folder" type="submit">Choose folder and create</button>
-          <button class="secondary" id="create-root" type="button">Create in My Drive</button></div>
-      </form>
     </section>
+    <p id="unsupported" class="notice" role="status" hidden>To open and save a watchlist file, use desktop Chrome or Edge and open this site over HTTPS or localhost.</p>
     <section id="file-bar" class="panel file-bar" aria-label="Watchlist file" hidden>
-      <div><strong id="file-name"></strong> <span id="sync-status" role="status"></span></div>
-      <div class="controls"><button id="sync-file" type="button" class="secondary">Sync now</button>
+      <div><strong id="file-name"></strong> <span id="file-status" role="status"></span></div>
+      <div class="controls"><button id="file-action" type="button" class="secondary">Check file</button>
+        <button id="save-copy" type="button" class="secondary" hidden>Save a copy</button>
         <button id="change-file" type="button" class="secondary">Change file</button></div>
     </section>
-    <details id="google-setup" class="panel google-setup" hidden>
-      <summary>Google Drive setup</summary>
-      <p>Enter this site’s Google Cloud web client ID and its Google Picker browser key to connect from this browser.
-        <a href="https://github.com/JinShil/watchlist#google-drive-setup" target="_blank" rel="noreferrer">Setup instructions</a></p>
-      <form id="config-form" class="details-form">
-        <label for="client-id">Web OAuth client ID</label><input id="client-id" required autocomplete="off" spellcheck="false">
-        <label for="picker-key">Picker browser API key</label><input type="password" id="picker-key" required autocomplete="off" spellcheck="false">
-        <button type="submit" class="secondary">Save setup on this browser</button>
-      </form>
-    </details>
-    <p id="drive-notice" class="notice" role="status" hidden></p>
-    <button id="retry-google" type="button" class="secondary" hidden>Retry Google connection</button>
-    <div id="legacy-import" class="notice" hidden><span id="legacy-count"></span>
+    <p id="file-notice" class="notice" role="status" hidden></p>
+    <div id="legacy-import" class="notice controls" hidden>
+      <label for="legacy-source">Previous watchlist on this browser</label><select id="legacy-source"></select>
       <button id="import-legacy" type="button" class="secondary">Import tickers and history</button>
       <button id="skip-legacy" type="button" class="secondary">Dismiss</button></div>
     <p id="form-notice" class="notice" role="status" hidden></p>

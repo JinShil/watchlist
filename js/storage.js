@@ -1,52 +1,58 @@
-import { normalizeSymbol } from "./yahoo.js";
-import { importTickers } from "./watchlist-file.js";
-
 let database;
-function openDatabase(name, upgrade) {
+
+// With no upgrade callback this only opens an existing database for migration.
+export function openDatabase(name, upgrade) {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(name, 1);
-    req.onupgradeneeded = () => upgrade(req.result);
+    const req = indexedDB.open(name);
+    let missing = false;
+    req.onupgradeneeded = () => {
+      if (upgrade) upgrade(req.result);
+      else { missing = true; req.transaction.abort(); }
+    };
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onerror = () => missing ? resolve(null) : reject(req.error);
     req.onblocked = () => reject(new Error("Close other Watchlist tabs and try again."));
   });
 }
 
 async function db() {
   if (!database) {
-    database = openDatabase("jinshil.watchlist.drive", d => {
+    database = openDatabase("jinshil.watchlist.files", d => {
       d.createObjectStore("files", { keyPath: "key" });
+      d.createObjectStore("handles", { keyPath: "key" });
       d.createObjectStore("settings");
     }).then(d => {
       d.onversionchange = () => { d.close(); database = undefined; };
       return d;
-    }).catch(err => { database = undefined; throw err; });
+    }).catch(error => { database = undefined; throw error; });
   }
   return database;
 }
 
-function read(store, key) {
+export function result(req) {
   return new Promise((resolve, reject) => {
-    const req = store.get(key);
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }
 
-export async function getFile(key) {
-  return read((await db()).transaction("files").objectStore("files"), key);
+async function read(store, key) {
+  return result((await db()).transaction(store).objectStore(store).get(key));
 }
 
-export async function setting(key) {
-  return read((await db()).transaction("settings").objectStore("settings"), key);
-}
+export const getFile = key => read("files", key);
+export const setting = key => read("settings", key);
+export const getHandle = async key => (await read("handles", key))?.handle;
 
-export async function setSetting(key, value) {
-  const tx = (await db()).transaction("settings", "readwrite");
-  const store = tx.objectStore("settings");
-  if (value == null) store.delete(key);
-  else store.put(value, key);
-  return finished(tx);
+// isSameEntry is asynchronous. The workspace serializes lookup and binding
+// across tabs so two handles for the same file receive the same cache key.
+export async function matchingKey(handle) {
+  const entries = await result((await db()).transaction("handles").objectStore("handles").getAll());
+  for (const entry of entries) {
+    try { if (await handle.isSameEntry(entry.handle)) return entry.key; }
+    catch (error) { if (error.name !== "NotFoundError") throw error; }
+  }
+  return null;
 }
 
 function finished(tx) {
@@ -56,49 +62,31 @@ function finished(tx) {
   });
 }
 
-// The file, its pending changes, and the associated setting commit in one transaction.
-export async function changeFile(key, change, settings = {}) {
-  const tx = (await db()).transaction(["files", "settings"], "readwrite");
+export async function setSetting(key, value) {
+  const tx = (await db()).transaction("settings", "readwrite");
+  tx.objectStore("settings").put(value, key);
+  return finished(tx);
+}
+
+// Bind the handle, remember the active file and commit its latest document
+// together. Edits from another tab are read inside the same write transaction.
+export async function changeFile(key, change, { handle, settings = {} } = {}) {
+  const tx = (await db()).transaction(["files", "settings", "handles"], "readwrite");
   const done = finished(tx);
   const files = tx.objectStore("files");
-  let result;
-  let failure;
   const req = files.get(key);
+  let saved, failure;
   req.onsuccess = () => {
     try {
-      result = change(req.result);
-      if (result && req.result !== result) {
-        result = { ...result, key, serial: (req.result?.serial ?? 0) + 1 };
-        files.put(result);
+      saved = change(req.result);
+      if (saved !== req.result) {
+        saved = { ...saved, key, serial: (req.result?.serial ?? 0) + 1 };
+        files.put(saved);
       }
+      if (handle) tx.objectStore("handles").put({ key, handle });
       for (const [name, value] of Object.entries(settings)) tx.objectStore("settings").put(value, name);
     } catch (error) { failure = error; tx.abort(); }
   };
   try { await done; } catch (error) { throw failure || error; }
-  return result;
-}
-
-export function legacySymbols() {
-  const prefix = "jinshil.watchlist.v1.ticker.";
-  const symbols = [];
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      const symbol = key?.startsWith(prefix) && normalizeSymbol(key.slice(prefix.length));
-      if (symbol) symbols.push(symbol);
-    }
-  } catch { /* The Drive workspace also works without legacy local storage. */ }
-  return symbols;
-}
-
-export async function importLegacy(key, symbols, writer) {
-  const legacy = await openDatabase("jinshil.watchlist.history", d => d.createObjectStore("tickers", { keyPath: "symbol" }));
-  let entries;
-  try {
-    const prices = legacy.transaction("tickers").objectStore("tickers");
-    entries = await Promise.all(symbols.map(async symbol => ({ symbol, history: await read(prices, symbol) })));
-  } finally { legacy.close(); }
-  return changeFile(key, record => ({
-    ...record, document: importTickers(record.document, entries, writer), dirty: true
-  }), { legacyHandled: true });
+  return saved;
 }

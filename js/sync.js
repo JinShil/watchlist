@@ -1,47 +1,59 @@
-import { mergeWatchlists, sameWatchlist } from "./watchlist-file.js";
+import { emptyWatchlist, mergeWatchlists, parseWatchlist, sameWatchlist } from "./watchlist-file.js";
 
-export function fileKey(account, fileId) {
-  return JSON.stringify([account, fileId]);
+const readText = async handle => (await handle.getFile()).text();
+
+export async function readDocument(handle) {
+  return parseWatchlist(await readText(handle));
 }
 
-// Pair downloaded JSON with its version, even if another browser writes during the download.
-export async function readSnapshot(drive, file, firstMeta) {
-  let before = firstMeta || await drive.metadata(file);
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const document = await drive.download(file);
-    const after = await drive.metadata(file);
-    if (after.version === before.version) return { meta: after, document };
-    before = after;
-  }
-  throw new Error("This file is changing in Drive. Try syncing again.");
-}
-
-export function incorporate(record, snapshot) {
-  const document = record ? mergeWatchlists(record.document, snapshot.document) : snapshot.document;
-  return { ...record, name: snapshot.meta.name, version: snapshot.meta.version, document,
-    dirty: !sameWatchlist(document, snapshot.document) };
-}
-
-export async function synchronize(key, drive, store) {
-  for (let attempt = 0; attempt < 4; attempt++) {
-    let local = await store.getFile(key);
-    if (local.account !== drive.account) throw new Error("Reconnect with the Google account for this file.");
-    let meta = await drive.metadata(local);
-    if (local.version !== meta.version) {
-      const snapshot = await readSnapshot(drive, local, meta);
-      local = await store.changeFile(key, latest => incorporate(latest, snapshot));
-      meta = snapshot.meta;
+// The original file stays in place until close. Check its contents again while
+// the replacement is staged, since a desktop sync client can edit it too.
+async function replaceContents(handle, expectedText, document) {
+  const stream = await handle.createWritable({ mode: "exclusive" });
+  try {
+    await stream.write(JSON.stringify(document));
+    if (await readText(handle) !== expectedText) {
+      await stream.abort();
+      return false;
     }
-    if (!local.dirty) return local;
-    const before = await drive.metadata(local);
-    if (meta.version !== before.version) continue;
-    const uploaded = await drive.upload(local, local.document);
-    const after = await drive.metadata(local);
-    if (uploaded.version !== after.version) continue;
-    // A ticker edit can commit locally while the upload is in flight.
-    local = await store.changeFile(key, latest => ({ ...latest, version: after.version, name: after.name,
-      dirty: !sameWatchlist(latest.document, local.document) }));
-    if (!local.dirty) return local;
+    await stream.close();
+    return true;
+  } catch (error) {
+    await stream.abort().catch(() => {});
+    throw error;
   }
-  throw new Error("Changes are saved on this device. Another sync is needed.");
+}
+
+export async function createDocument(handle, document = emptyWatchlist()) {
+  if (!await replaceContents(handle, "", document)) {
+    throw new Error("The destination contains data. Open it as a watchlist or choose a new filename.");
+  }
+  return readDocument(handle);
+}
+
+export function incorporate(record, disk) {
+  const document = record ? mergeWatchlists(record.document, disk) : disk;
+  const dirty = !sameWatchlist(document, disk);
+  if (record && record.dirty === dirty && sameWatchlist(record.document, document)) return record;
+  return { ...record, document, dirty };
+}
+
+export async function synchronize(key, handle, store) {
+  if (await handle.queryPermission({ mode: "readwrite" }) !== "granted") {
+    throw new DOMException("Reconnect to allow this browser to read and save the file.", "NotAllowedError");
+  }
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const text = await readText(handle);
+    const disk = parseWatchlist(text);
+    const local = await store.changeFile(key, latest => incorporate(latest, disk));
+    if (!local.dirty) return local;
+    if (!await replaceContents(handle, text, local.document)) continue;
+
+    // A browser edit may have committed while the stream was writing, or an
+    // external writer may have replaced the file immediately after close().
+    const written = await readDocument(handle);
+    const latest = await store.changeFile(key, record => incorporate(record, written));
+    if (!latest.dirty) return latest;
+  }
+  throw new Error("The file is changing. Your edits are in this browser. Retry saving.");
 }

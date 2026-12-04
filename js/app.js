@@ -226,7 +226,6 @@ async function update(row) {
     active--;
     pump();
     render();
-    if (!active && workspace.file?.dirty) workspace.schedule(750);
   }
 }
 
